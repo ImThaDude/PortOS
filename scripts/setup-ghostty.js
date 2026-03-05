@@ -9,9 +9,19 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, '..');
 const home = homedir();
 const isMac = platform() === 'darwin';
+const isWindows = platform() === 'win32';
 
 // Check if Ghostty is installed
 const ghosttyInstalled = (() => {
+  if (isWindows) {
+    // Ghostty doesn't have a Windows release yet — skip gracefully
+    try {
+      execSync('where ghostty', { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const paths = [
     '/Applications/Ghostty.app',
     join(home, 'Applications/Ghostty.app'),
@@ -37,6 +47,8 @@ console.log('👻 Setting up Ghostty shell integration...');
 const themeSrc = join(rootDir, 'shell/themes');
 const themeDest = isMac
   ? join(home, 'Library/Application Support/com.mitchellh.ghostty/themes')
+  : isWindows
+  ? join(home, 'AppData', 'Roaming', 'ghostty', 'themes')
   : join(home, '.config/ghostty/themes');
 mkdirSync(themeDest, { recursive: true });
 
@@ -45,6 +57,15 @@ for (const file of themeFiles) {
   cpSync(join(themeSrc, file), join(themeDest, file));
 }
 console.log(`✅ Copied ${themeFiles.length} themes → ${themeDest}`);
+
+// Shell integration — only for zsh (macOS/Linux)
+// On Windows, Ghostty shell integration uses a different mechanism
+if (isWindows) {
+  console.log('');
+  console.log('👻 Ghostty setup complete!');
+  console.log('   Themes have been copied to your Ghostty config directory.');
+  process.exit(0);
+}
 
 // 2. Add source line to zshrc (ghostty.sh uses zsh-specific hooks)
 const zshrcPath = join(home, '.zshrc');

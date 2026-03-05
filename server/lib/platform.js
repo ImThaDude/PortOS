@@ -14,7 +14,7 @@ export async function getListeningPorts() {
 
   if (platform === 'darwin') {
     // macOS: use lsof
-    const { stdout } = await execAsync('lsof -iTCP -sTCP:LISTEN -n -P 2>/dev/null || true');
+    const { stdout } = await execAsync('lsof -iTCP -sTCP:LISTEN -n -P').catch(() => ({ stdout: '' }));
     const lines = stdout.split('\n').slice(1); // Skip header
     for (const line of lines) {
       const match = line.match(/:(\d+)\s+\(LISTEN\)/);
@@ -24,7 +24,7 @@ export async function getListeningPorts() {
     }
   } else if (platform === 'linux') {
     // Linux: use ss
-    const { stdout } = await execAsync('ss -lntp 2>/dev/null || true');
+    const { stdout } = await execAsync('ss -lntp').catch(() => ({ stdout: '' }));
     const lines = stdout.split('\n').slice(1); // Skip header
     for (const line of lines) {
       const match = line.match(/:(\d+)\s/);
@@ -32,9 +32,22 @@ export async function getListeningPorts() {
         ports.add(parseInt(match[1], 10));
       }
     }
+  } else if (platform === 'win32') {
+    // Windows: use netstat -ano
+    const { stdout } = await execAsync('netstat -ano').catch(() => ({ stdout: '' }));
+    const lines = stdout.split('\n');
+    for (const line of lines) {
+      if (line.includes('LISTENING')) {
+        // Windows netstat format: TCP  0.0.0.0:PORT  0.0.0.0:0  LISTENING  PID
+        const match = line.match(/:([0-9]+)\s/);
+        if (match) {
+          ports.add(parseInt(match[1], 10));
+        }
+      }
+    }
   } else {
-    // Windows/other: try netstat
-    const { stdout } = await execAsync('netstat -an 2>/dev/null || true');
+    // Other Unix: try netstat
+    const { stdout } = await execAsync('netstat -an').catch(() => ({ stdout: '' }));
     const lines = stdout.split('\n');
     for (const line of lines) {
       if (line.includes('LISTEN')) {

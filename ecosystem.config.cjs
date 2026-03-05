@@ -4,9 +4,20 @@
 const LOG_DATE_FORMAT = 'YYYY-MM-DDTHH:mm:ss.SSS[Z]';
 
 // Shared env inherited by all apps (merged into each app's env)
+// On Windows, PATH/ComSpec/SystemRoot must be passed through explicitly
+// because PM2 doesn't always inherit the full environment
 const BASE_ENV = {
   NODE_ENV: 'development',
-  TZ: 'UTC'  // All log timestamps and Date operations in UTC
+  TZ: 'UTC',  // All log timestamps and Date operations in UTC
+  PATH: process.env.PATH,
+  ...(process.platform === 'win32' && {
+    ComSpec: process.env.ComSpec,
+    SystemRoot: process.env.SystemRoot,
+    PATHEXT: process.env.PATHEXT,
+    APPDATA: process.env.APPDATA,
+    USERNAME: process.env.USERNAME,
+    USERPROFILE: process.env.USERPROFILE,
+  })
 };
 
 const PORTS = {
@@ -63,7 +74,8 @@ module.exports = {
     },
     {
       name: 'portos-ui',
-      script: `${__dirname}/node_modules/.bin/vite`,
+      script: `${__dirname}/node_modules/vite/bin/vite.js`,
+      interpreter: 'node',
       cwd: `${__dirname}/client`,
       log_date_format: LOG_DATE_FORMAT,
       args: `--host 0.0.0.0 --port ${PORTS.UI}`,

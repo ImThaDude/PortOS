@@ -6,6 +6,7 @@ import { promisify } from 'util';
 import { execFile as execFileCb } from 'child_process';
 
 const execFileAsync = promisify(execFileCb);
+const isWindows = process.platform === 'win32';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -98,7 +99,7 @@ async function saveSession(sessionId, prompt, output, metadata) {
 
 // Get PM2 process list
 async function getProcessList() {
-  const { stdout } = await execFileAsync('pm2', ['jlist']);
+  const { stdout } = await execFileAsync('pm2', ['jlist'], { shell: isWindows });
   const stripped = stdout.replace(/\x1b\[[0-9;]*m/g, '');
   const jsonStart = stripped.indexOf('[{');
   const jsonEnd = stripped.lastIndexOf('}]');
@@ -113,8 +114,8 @@ async function getProcessList() {
 
 // Get error logs for a process
 async function getProcessLogs(processName) {
-  const { stdout: errLogs } = await execFileAsync('pm2', ['logs', processName, '--lines', '100', '--nostream', '--err']).catch(() => ({ stdout: '' }));
-  const { stdout: outLogs } = await execFileAsync('pm2', ['logs', processName, '--lines', '50', '--nostream', '--out']).catch(() => ({ stdout: '' }));
+  const { stdout: errLogs } = await execFileAsync('pm2', ['logs', processName, '--lines', '100', '--nostream', '--err'], { shell: isWindows }).catch(() => ({ stdout: '' }));
+  const { stdout: outLogs } = await execFileAsync('pm2', ['logs', processName, '--lines', '50', '--nostream', '--out'], { shell: isWindows }).catch(() => ({ stdout: '' }));
   return { errLogs, outLogs };
 }
 
@@ -173,7 +174,7 @@ Fix the issue and restart the process. Be systematic and thorough. Use the Bash 
     const child = spawn('claude', ['-p', prompt], {
       cwd: app.repoPath,
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false
+      shell: isWindows
     });
 
     child.stdout.on('data', (data) => {

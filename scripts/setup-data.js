@@ -20,7 +20,9 @@ if (!existsSync(dataDir)) {
   if (existsSync(appsFile)) {
     const content = readFileSync(appsFile, 'utf8');
     if (content.includes('__PORTOS_ROOT__')) {
-      writeFileSync(appsFile, content.replace(/__PORTOS_ROOT__/g, rootDir));
+      // Escape backslashes for JSON (Windows paths like D:\foo become D:\\foo in JSON)
+      const jsonSafePath = rootDir.replace(/\\/g, '\\\\');
+      writeFileSync(appsFile, content.replace(/__PORTOS_ROOT__/g, jsonSafePath));
       console.log(`📍 Set PortOS repoPath to ${rootDir}`);
     }
   }

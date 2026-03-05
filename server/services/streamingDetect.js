@@ -24,7 +24,7 @@ export function parseEcosystemConfig(content) {
     let homePath = templateMatch[1];
     // Replace common template expressions
     homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.homedir\(\)\}/g, homedir());
-    homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.userInfo\(\)\.username\}/g, process.env.USER || 'user');
+    homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.userInfo\(\)\.username\}/g, process.env.USER || process.env.USERNAME || 'user');
     homePath = homePath.replace(/\$\{process\.env\.HOME\}/g, homedir());
     pm2Home = homePath;
   } else {
@@ -41,7 +41,7 @@ export function parseEcosystemConfig(content) {
         if (varTemplateMatch) {
           let homePath = varTemplateMatch[1];
           homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.homedir\(\)\}/g, homedir());
-          homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.userInfo\(\)\.username\}/g, process.env.USER || 'user');
+          homePath = homePath.replace(/\$\{require\(['"]os['"]\)\.userInfo\(\)\.username\}/g, process.env.USER || process.env.USERNAME || 'user');
           pm2Home = homePath;
         }
       }

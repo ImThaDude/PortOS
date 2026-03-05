@@ -291,38 +291,9 @@ app.get('/health', (req, res) => {
  * Get process stats (CPU, memory) for a PID
  */
 async function getProcessStats(pid) {
-  // Security: Ensure PID is a valid integer to prevent command injection
-  const safePid = parseInt(pid, 10);
-  if (isNaN(safePid) || safePid <= 0) {
-    return { active: false, pid, cpu: 0, memoryKb: 0, state: 'invalid' };
-  }
-
-  const { exec } = await import('child_process');
-  const { promisify } = await import('util');
-  const execAsync = promisify(exec);
-
-  // Get process stats using ps command
-  // %cpu = CPU percentage, rss = resident set size in KB
-  const result = await execAsync(`ps -p ${safePid} -o pid=,pcpu=,rss=,state= 2>/dev/null`).catch(() => ({ stdout: '' }));
-  const line = result.stdout.trim();
-
-  if (!line) {
-    return { active: false, pid, cpu: 0, memoryKb: 0, state: 'dead' };
-  }
-
-  const parts = line.split(/\s+/).filter(Boolean);
-  if (parts.length >= 3) {
-    return {
-      active: true,
-      pid: parseInt(parts[0], 10),
-      cpu: parseFloat(parts[1]) || 0,
-      memoryKb: parseInt(parts[2], 10) || 0,
-      memoryMb: Math.round((parseInt(parts[2], 10) || 0) / 1024 * 10) / 10,
-      state: parts[3] || 'unknown'
-    };
-  }
-
-  return { active: true, pid, cpu: 0, memoryKb: 0, state: 'unknown' };
+  // Use cross-platform process utilities
+  const { getProcessStats: getStats } = await import('../lib/processCompat.js');
+  return getStats(pid);
 }
 
 /**
@@ -427,9 +398,10 @@ app.post('/spawn', async (req, res) => {
   const cwd = workspacePath && typeof workspacePath === 'string' ? workspacePath : ROOT_DIR;
 
   // Spawn the CLI process
+  // On Windows, shell:true is needed so CLI commands (.cmd/.bat/.exe) resolve correctly
   const claudeProcess = spawn(command, spawnArgs, {
     cwd,
-    shell: false,
+    shell: process.platform === 'win32',
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, ...envVars }
   });
@@ -590,12 +562,12 @@ app.post('/terminate/:agentId', (req, res) => {
 
   console.log(`🔪 Terminating agent ${agentId}`);
 
-  agent.process.kill('SIGTERM');
+  try { agent.process.kill('SIGTERM'); } catch { /* already dead */ }
 
-  // Force kill after timeout
+  // Force kill after timeout (on Windows SIGTERM already terminates, but this is a safety net)
   setTimeout(() => {
     if (activeAgents.has(agentId)) {
-      agent.process.kill('SIGKILL');
+      try { agent.process.kill('SIGKILL'); } catch { /* already dead */ }
       activeAgents.delete(agentId);
     }
   }, 5000);
@@ -616,8 +588,8 @@ app.post('/kill/:agentId', async (req, res) => {
 
   console.log(`💀 Force killing agent ${agentId} (PID: ${agent.pid})`);
 
-  // Use SIGKILL for immediate termination
-  agent.process.kill('SIGKILL');
+  // Use SIGKILL for immediate termination (on Windows this is equivalent to TerminateProcess)
+  try { agent.process.kill('SIGKILL'); } catch { /* already dead */ }
 
   // Clean up immediately
   activeAgents.delete(agentId);
@@ -639,7 +611,7 @@ app.post('/terminate-all', async (req, res) => {
   for (const agentId of agentIds) {
     const agent = activeAgents.get(agentId);
     if (agent) {
-      agent.process.kill('SIGTERM');
+      try { agent.process.kill('SIGTERM'); } catch { /* already dead */ }
     }
   }
 
@@ -648,7 +620,7 @@ app.post('/terminate-all', async (req, res) => {
     for (const agentId of agentIds) {
       const agent = activeAgents.get(agentId);
       if (agent) {
-        agent.process.kill('SIGKILL');
+        try { agent.process.kill('SIGKILL'); } catch { /* already dead */ }
         activeAgents.delete(agentId);
       }
     }
@@ -704,9 +676,10 @@ app.post('/run', async (req, res) => {
   const cwd = workspacePath && typeof workspacePath === 'string' ? workspacePath : ROOT_DIR;
 
   // Spawn the CLI process
+  // On Windows, shell:true is needed so CLI commands can resolve
   const childProcess = spawn(command, spawnArgs, {
     cwd,
-    shell: false,
+    shell: process.platform === 'win32',
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, ...envVars }
   });
@@ -794,7 +767,7 @@ app.post('/run', async (req, res) => {
     setTimeout(() => {
       if (activeRuns.has(runId)) {
         console.log(`⏰ Run ${runId} timed out after ${timeout}ms`);
-        childProcess.kill('SIGTERM');
+        try { childProcess.kill('SIGTERM'); } catch { /* already dead */ }
       }
     }, timeout);
   }
@@ -857,12 +830,12 @@ app.post('/runs/:runId/stop', (req, res) => {
 
   console.log(`🛑 Stopping run ${runId}`);
 
-  run.process.kill('SIGTERM');
+  try { run.process.kill('SIGTERM'); } catch { /* already dead */ }
 
   // Force kill after timeout
   setTimeout(() => {
     if (activeRuns.has(runId)) {
-      run.process.kill('SIGKILL');
+      try { run.process.kill('SIGKILL'); } catch { /* already dead */ }
       activeRuns.delete(runId);
     }
   }, 5000);
@@ -926,18 +899,8 @@ async function cleanupOrphanedAgents() {
  * Check if a process is running by PID
  */
 async function checkProcessRunning(pid) {
-  // Security: Ensure PID is a valid integer to prevent command injection
-  const safePid = parseInt(pid, 10);
-  if (isNaN(safePid) || safePid <= 0) {
-    return false;
-  }
-
-  const { exec } = await import('child_process');
-  const { promisify } = await import('util');
-  const execAsync = promisify(exec);
-
-  const result = await execAsync(`ps -p ${safePid} -o pid=`).catch(() => ({ stdout: '' }));
-  return result.stdout.trim() !== '';
+  const { isPidAlive } = await import('../lib/processCompat.js');
+  return isPidAlive(pid);
 }
 
 /**
@@ -962,20 +925,23 @@ server.listen(PORT, HOST, async () => {
 });
 
 // Graceful shutdown
-process.on('SIGTERM', async () => {
-  console.log('📴 Received SIGTERM, shutting down gracefully...');
+const shutdownSignals = ['SIGTERM', 'SIGINT'];
+for (const signal of shutdownSignals) {
+  process.on(signal, async () => {
+    console.log(`📴 Received ${signal}, shutting down gracefully...`);
 
-  // Terminate all agents
-  for (const [agentId, agent] of activeAgents) {
-    console.log(`🔪 Terminating agent ${agentId}`);
-    agent.process.kill('SIGTERM');
-  }
+    // Terminate all agents
+    for (const [agentId, agent] of activeAgents) {
+      console.log(`🔪 Terminating agent ${agentId}`);
+      try { agent.process.kill('SIGTERM'); } catch { /* already dead */ }
+    }
 
-  // Wait for agents to terminate
-  await new Promise(resolve => setTimeout(resolve, 5000));
+    // Wait for agents to terminate
+    await new Promise(resolve => setTimeout(resolve, 5000));
 
-  server.close(() => {
-    console.log('👋 CoS Agent Runner stopped');
-    process.exit(0);
+    server.close(() => {
+      console.log('👋 CoS Agent Runner stopped');
+      process.exit(0);
+    });
   });
-});
+}

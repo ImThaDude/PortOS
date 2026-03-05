@@ -2341,7 +2341,7 @@ export async function runHealthCheck() {
   };
 
   // Check PM2 processes
-  const pm2Result = await execAsync('pm2 jlist 2>/dev/null || echo "[]"').catch(() => ({ stdout: '[]' }));
+  const pm2Result = await execAsync('pm2 jlist').catch(() => ({ stdout: '[]' }));
   // pm2 jlist may output ANSI codes and warnings before JSON, extract the JSON array
   // Look for '[{' (array with objects) or '[]' (empty array) to avoid matching ANSI codes like [31m
   const pm2Output = pm2Result.stdout || '[]';
@@ -2420,8 +2420,15 @@ export async function runHealthCheck() {
     });
   }
 
-  // Get system memory
-  const memResult = await execAsync('vm_stat 2>/dev/null || free -m 2>/dev/null').catch(() => ({ stdout: '' }));
+  // Get system memory (platform-specific)
+  let memResult = { stdout: '' };
+  if (process.platform === 'darwin') {
+    memResult = await execAsync('vm_stat').catch(() => ({ stdout: '' }));
+  } else if (process.platform === 'win32') {
+    memResult = await execAsync('powershell -NoProfile -Command "Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,FreePhysicalMemory | Format-List"').catch(() => ({ stdout: '' }));
+  } else {
+    memResult = await execAsync('free -m').catch(() => ({ stdout: '' }));
+  }
   metrics.memory = { raw: memResult.stdout.slice(0, 500) }; // Truncate for storage
 
   // Store health check result with lock to prevent race conditions

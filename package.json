@@ -27,7 +27,9 @@
     "setup:data": "node scripts/setup-data.js",
     "setup:browser": "node scripts/setup-browser.js",
     "setup:ghostty": "node scripts/setup-ghostty.js",
+    "setup:win": "powershell -ExecutionPolicy Bypass -File setup.ps1",
     "update": "npm install && cd client && npm install && cd ../server && npm install && cd .. && npm run setup && npm run setup:ghostty",
+    "update:win": "powershell -ExecutionPolicy Bypass -File update.ps1",
     "test": "cd server && npm test"
   },
   "devDependencies": {
@@ -40,6 +42,7 @@
     "vite": "^6.0.6"
   },
   "dependencies": {
+    "claude-code": "^1.0.0",
     "express": "^4.21.2",
     "portos-ai-toolkit": "^0.5.0"
   }

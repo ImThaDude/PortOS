@@ -49,10 +49,12 @@ export function executeCommand(command, workspacePath, onData, onComplete) {
 
   // Security: Use spawn with array of args (shell:false) to prevent shell injection
   // The DANGEROUS_SHELL_CHARS check above ensures no metacharacters slip through
+  // On Windows, shell:true is needed so .cmd/.bat wrappers (npm, npx, etc.) can be resolved
+  const isWindows = process.platform === 'win32';
   const child = spawn(baseCommand, parts.slice(1), {
     cwd: workspacePath || process.cwd(),
     env: { ...process.env, FORCE_COLOR: '1' },
-    shell: false
+    shell: isWindows
   });
 
   activeCommands.set(commandId, child);
@@ -109,7 +111,7 @@ export function executeCommand(command, workspacePath, onData, onComplete) {
 export function stopCommand(commandId) {
   const child = activeCommands.get(commandId);
   if (child) {
-    child.kill('SIGTERM');
+    try { child.kill('SIGTERM'); } catch { /* already dead */ }
     activeCommands.delete(commandId);
     return true;
   }

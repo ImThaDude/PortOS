@@ -69,6 +69,7 @@ A thought capture and knowledge management system:
 
 ## Quick Start
 
+### macOS / Linux
 ```bash
 git clone https://github.com/atomantic/PortOS.git
 cd PortOS
@@ -76,6 +77,17 @@ cd PortOS
 pm2 start ecosystem.config.cjs
 pm2 save
 ```
+
+### Windows (PowerShell)
+```powershell
+git clone https://github.com/atomantic/PortOS.git
+cd PortOS
+powershell -ExecutionPolicy Bypass -File setup.ps1
+pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+> **Windows Note**: You can also run `npm run setup:win` after cloning. All core features work on Windows — process management, port scanning, and agent spawning use platform-native commands automatically.
 
 Access PortOS at http://localhost:5555 (or via Tailscale at http://[your-machine]:5555). PM2 keeps PortOS running in the background and auto-restarts on reboot (with `pm2 save` + `pm2 startup`).
 

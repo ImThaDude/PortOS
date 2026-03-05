@@ -170,32 +170,33 @@ async function findWindowsProcesses(pattern) {
     return [];
   }
 
+  // Use PowerShell Get-CimInstance (wmic is deprecated/removed in modern Windows)
   // Security: Pattern is validated above to only contain safe characters
-  const cmd = `wmic process where "name like '%${safePattern}%'" get ProcessId,ParentProcessId,PercentProcessorTime,WorkingSetSize,CreationDate,CommandLine /format:csv`;
+  const cmd = `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*${safePattern}*' } | Select-Object ProcessId,ParentProcessId,WorkingSetSize,CreationDate,CommandLine | ConvertTo-Csv -NoTypeInformation"`;
 
-  const result = await execAsync(cmd).catch(() => ({ stdout: '' }));
+  const result = await execAsync(cmd, { maxBuffer: 10 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
 
   const lines = result.stdout.trim().split('\n').filter(Boolean);
   const processes = [];
 
-  // Skip header line
+  // Skip header line (CSV header from ConvertTo-Csv)
   for (let i = 1; i < lines.length; i++) {
-    const parts = lines[i].split(',');
-    if (parts.length >= 7) {
-      const command = parts[1];
-      const creationDate = parts[2];
-      const ppid = parseInt(parts[3], 10);
-      const cpu = parseFloat(parts[4]) || 0;
-      const memory = parseInt(parts[5], 10) / 1024 / 1024; // Convert to MB
-      const pid = parseInt(parts[6], 10);
+    // Parse CSV: "ProcessId","ParentProcessId","WorkingSetSize","CreationDate","CommandLine"
+    const csvMatch = lines[i].match(/"(\d+)","(\d+)","(\d+)","([^"]*)","([^"]*)"/);
+    if (csvMatch) {
+      const pid = parseInt(csvMatch[1], 10);
+      const ppid = parseInt(csvMatch[2], 10);
+      const memory = parseInt(csvMatch[3], 10) / 1024 / 1024; // bytes to MB
+      const creationDateStr = csvMatch[4];
+      const command = csvMatch[5];
 
-      const startTime = parseWindowsDate(creationDate);
+      const startTime = creationDateStr ? new Date(creationDateStr).getTime() : Date.now();
       const runtime = Date.now() - startTime;
 
       processes.push({
         pid,
         ppid,
-        cpu,
+        cpu: 0, // CPU % not readily available from CimInstance snapshot
         memory,
         runtime,
         runtimeFormatted: formatRuntime(runtime),
@@ -328,6 +329,22 @@ export async function getProcessInfo(pid) {
       runtime: parseElapsedTime(parts[4]),
       command: parts.slice(5).join(' ')
     };
+  } else if (platform === 'win32') {
+    const cmd = `powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${safePid}'; if($p){Write-Output ('{0},{1},{2},{3}' -f $p.ProcessId,$p.ParentProcessId,$p.WorkingSetSize,$p.CommandLine)}"`;
+    const result = await execAsync(cmd).catch(() => null);
+    if (!result || !result.stdout.trim()) return null;
+
+    const parts = result.stdout.trim().split(',');
+    if (parts.length >= 3) {
+      return {
+        pid: parseInt(parts[0], 10),
+        ppid: parseInt(parts[1], 10),
+        cpu: 0,
+        memory: parseInt(parts[2], 10) / 1024 / 1024,
+        runtime: 0,
+        command: parts.slice(3).join(',')
+      };
+    }
   }
 
   return null;

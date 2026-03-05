@@ -132,21 +132,30 @@ router.post('/port', asyncHandler(async (req, res) => {
     process: null
   };
 
-  // Use lsof on macOS/Linux to find process
-  const command = process.platform === 'darwin'
-    ? `lsof -i :${port} -P -n | grep LISTEN`
-    : `ss -lntp | grep :${port}`;
+  // Use platform-appropriate command to find process on port
+  let command;
+  if (process.platform === 'win32') {
+    command = `netstat -ano | findstr :${port} | findstr LISTENING`;
+  } else if (process.platform === 'darwin') {
+    command = `lsof -i :${port} -P -n | grep LISTEN`;
+  } else {
+    command = `ss -lntp | grep :${port}`;
+  }
 
   const { stdout } = await execAsync(command).catch(() => ({ stdout: '' }));
 
   if (stdout.trim()) {
     result.inUse = true;
 
-    // Parse lsof output: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME
+    // Parse output for process info
     const lines = stdout.trim().split('\n');
     if (lines.length > 0) {
       const parts = lines[0].split(/\s+/);
-      if (process.platform === 'darwin' && parts.length >= 2) {
+      if (process.platform === 'win32' && parts.length >= 5) {
+        // Windows netstat format: TCP  addr:port  addr:port  LISTENING  PID
+        const pid = parseInt(parts[parts.length - 1], 10);
+        result.process = { command: 'unknown', pid };
+      } else if (process.platform === 'darwin' && parts.length >= 2) {
         result.process = {
           command: parts[0],
           pid: parseInt(parts[1], 10)

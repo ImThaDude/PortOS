@@ -311,9 +311,13 @@ function checkForTaskCommit(taskId, workspacePath = ROOT_DIR) {
   if (!existsSync(gitDir)) return false;
 
   const searchPattern = `[task-${taskId}]`;
-  const gitLogCmd = `git log --all --oneline --grep="${searchPattern}" -1 2>/dev/null || true`;
-  const result = execSync(gitLogCmd, { cwd: workspacePath, encoding: 'utf-8' }).trim();
-  return result.length > 0;
+  const gitLogCmd = `git log --all --oneline --grep="${searchPattern}" -1`;
+  try {
+    const result = execSync(gitLogCmd, { cwd: workspacePath, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    return result.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1875,7 +1879,7 @@ async function spawnDirectly(agentId, task, prompt, workspacePath, model, provid
 
   const claudeProcess = spawn(cliConfig.command, cliConfig.args, {
     cwd,
-    shell: false,
+    shell: process.platform === 'win32',
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
@@ -2743,12 +2747,12 @@ export async function terminateAgent(agentId) {
   }
 
   // Kill the process
-  agent.process.kill('SIGTERM');
+  try { agent.process.kill('SIGTERM'); } catch { /* already dead */ }
 
   // Give it a moment, then force kill if needed
   setTimeout(() => {
     if (activeAgents.has(agentId)) {
-      agent.process.kill('SIGKILL');
+      try { agent.process.kill('SIGKILL'); } catch { /* already dead */ }
       unregisterSpawnedAgent(agent.pid);
       activeAgents.delete(agentId);
     }
@@ -2853,7 +2857,7 @@ export async function killAgent(agentId) {
   }
 
   // Kill the process immediately with SIGKILL
-  agent.process.kill('SIGKILL');
+  try { agent.process.kill('SIGKILL'); } catch { /* already dead */ }
 
   unregisterSpawnedAgent(agent.pid);
   activeAgents.delete(agentId);
@@ -2877,32 +2881,14 @@ export async function getAgentProcessStats(agentId) {
     return null;
   }
 
-  // Get process stats using ps command
-  const { exec } = await import('child_process');
-  const { promisify } = await import('util');
-  const execAsync = promisify(exec);
+  // Use cross-platform process utilities
+  const { getProcessStats } = await import('../lib/processCompat.js');
+  const stats = await getProcessStats(agent.pid);
 
-  const result = await execAsync(`ps -p ${agent.pid} -o pid=,pcpu=,rss=,state= 2>/dev/null`).catch(() => ({ stdout: '' }));
-  const line = result.stdout.trim();
-
-  if (!line) {
-    return { active: false, pid: agent.pid, cpu: 0, memoryKb: 0, memoryMb: 0, state: 'dead' };
-  }
-
-  const parts = line.split(/\s+/).filter(Boolean);
-  if (parts.length >= 3) {
-    return {
-      active: true,
-      agentId,
-      pid: parseInt(parts[0], 10),
-      cpu: parseFloat(parts[1]) || 0,
-      memoryKb: parseInt(parts[2], 10) || 0,
-      memoryMb: Math.round((parseInt(parts[2], 10) || 0) / 1024 * 10) / 10,
-      state: parts[3] || 'unknown'
-    };
-  }
-
-  return { active: true, agentId, pid: agent.pid, cpu: 0, memoryKb: 0, memoryMb: 0, state: 'unknown' };
+  return {
+    ...stats,
+    agentId
+  };
 }
 
 /**
@@ -2931,12 +2917,8 @@ const MAX_TASK_RETRIES = 3;
  * Check if a process is running by PID
  */
 async function isPidAlive(pid) {
-  if (!pid) return false;
-  const { exec } = await import('child_process');
-  const { promisify } = await import('util');
-  const execAsync = promisify(exec);
-  const result = await execAsync(`ps -p ${pid} -o pid= 2>/dev/null`).catch(() => ({ stdout: '' }));
-  return result.stdout.trim() !== '';
+  const { isPidAlive: checkAlive } = await import('../lib/processCompat.js');
+  return checkAlive(pid);
 }
 
 /**
